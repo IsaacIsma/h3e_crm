@@ -19,6 +19,9 @@
 - Formations: cards with pencil + trash top-right (admin-only); edit modal covers name, description, duration, price, status.
 - Ambassadors page: card list with pencil + trash top-right of each card (admin-only).
 - Leads view: table grouped by formation; each prospect row has pencil + trash on the right.
+- Period filter ("Cette semaine") is a dropdown with three options: Cette semaine (last 7 days), Ce mois, Tout afficher; lives only in views where filtering is wired (Prospects, Pipeline, Relances) — removed elsewhere since ambassador list is cumulative stats.
+- "Copier le lien d'inscription" button: dropdown to pick a formation (or "Toutes les formations"), then click an ambassador to copy their link; green check confirms copy for 2 seconds.
+- Public signup page: formation field is a dropdown of active formations; link params pre-select the formation and ambassador code.
 
 ## Decisions, constraints & rationale
 
@@ -31,6 +34,8 @@
 - Ambassador edit: name, email, phone only; referral code and login account remain unchanged.
 - Prospect edit: first name, last name, phone, email, and associated formation.
 - Prospect deletion: also removes activity history; ambassador links only unassociated, ambassadors unaffected.
+- Period filter state (`period`, `setPeriod`) lives in `App` because prospect filtering happens there; passed as props into `SectionView` rather than kept in sub-views.
+- Registration links now encode both ambassador code and selected formation; prospects self-registering via link are auto-attached to the correct formation in the CRM.
 
 ## Open questions & assumptions
 
