@@ -15,18 +15,22 @@
 
 - Stack: Vite + React, Tailwind CSS, lucide-react icons, `@/` path alias (per `.bolt/prompt`).
 - Dashboard-style layouts (CRM tables, pipelines, affiliate stats), role-adapted navigation.
-- Established UX pattern: destructive actions appear as small icon buttons (Trash2) — on cards (top-right) or table rows — always followed by a confirmation modal before executing.
-- Ambassadors page: card list; deletion icon top-right of each card (admin-only).
-- Leads view: grouped by formation; delete icon at the right of each prospect table row; confirmation modal warns that the prospect and its activity history are permanently deleted.
+- Established UX pattern: destructive actions appear as small icon buttons (Trash2) — top-right on cards or right on table rows — always followed by a confirmation modal before executing. Edit actions use a Pencil icon next to the delete icon, opening a modal form (often reusing the existing creation form in edit mode).
+- Formations: cards with pencil + trash top-right (admin-only); edit modal covers name, description, duration, price, status.
+- Ambassadors page: card list with pencil + trash top-right of each card (admin-only).
+- Leads view: table grouped by formation; each prospect row has pencil + trash on the right.
 
 ## Decisions, constraints & rationale
 
 - Backend is Supabase (pre-configured, runs as-is). Never reveal secret values in chat or memory; point users to the Supabase dashboard (Project Settings → API Keys) for external use. Anon key is browser-public but gated by RLS.
-- Deployment guidance given: download zip from Bolt (desktop) → `scp` to VPS → Node 18+ → `npm install && npm run build` → serve `dist` (Nginx or `npx serve dist`). Data stays in Supabase, not in the zip.
+- Deployment guidance given: download zip from Bolt → `scp` to VPS → Node 18+ → `npm install && npm run build` → serve `dist`. Data stays in Supabase, not in the zip.
 - Mutating/admin operations go through Supabase Edge Functions, per the project's existing edge function conventions.
-- Ambassador deletion (admin-only): Edge Function deletes both the ambassador profile and their login account. Refused with a clear error if tracking links are still attached — user must reassign/remove those first. Leads remain, simply unassociated.
-- Prospect/lead deletion (admin-only): follows the same trash-icon + confirmation pattern; deleting a lead also removes its activity history; linked ambassadors are unaffected (only the association is removed). Reps and ambassadors cannot delete leads.
-- Destructive-action permissions are enforced as admin-only across features.
+- All destructive/edit actions are admin-only; DB RLS already rejects these operations for reps and ambassadors (UI hides controls, DB enforces).
+- Formation deletion: prospects remain in CRM, simply detached from the formation.
+- Ambassador deletion: Edge Function deletes both ambassador profile and login account; refused with clear error if tracking links are still attached (user must reassign/remove them first). Leads remain, unassociated.
+- Ambassador edit: name, email, phone only; referral code and login account remain unchanged.
+- Prospect edit: first name, last name, phone, email, and associated formation.
+- Prospect deletion: also removes activity history; ambassador links only unassociated, ambassadors unaffected.
 
 ## Open questions & assumptions
 
