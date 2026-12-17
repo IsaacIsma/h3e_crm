@@ -28,6 +28,7 @@ import {
   Users,
   X,
   Shield,
+  Trash2,
   UserCog,
   Zap,
   type LucideIcon,
@@ -216,6 +217,7 @@ function AmbassadorsView({ copy }: { copy: { eyebrow: string; title: string; des
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [pendingDelete, setPendingDelete] = useState<Ambassador | null>(null);
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -232,7 +234,26 @@ function AmbassadorsView({ copy }: { copy: { eyebrow: string; title: string; des
   if (loading) return <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 lg:px-10">{header}<div className="grid place-items-center py-20"><div className="h-9 w-9 animate-spin rounded-full border-4 border-slate-200 border-t-[#c600cb]" /></div></div>;
   if (error) return <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 lg:px-10">{header}<div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">{error}</div></div>;
   if (ambassadors.length === 0) return <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 lg:px-10">{header}<div className="rounded-2xl border border-dashed border-slate-200 bg-white p-12 text-center"><p className="text-sm font-semibold text-[#173d4d]">Aucun ambassadeur enregistré</p><p className="mt-2 text-xs text-slate-400">Cliquez sur « Nouvel ambassadeur » pour ajouter votre premier partenaire.</p></div>{showForm && <AmbassadorForm onClose={() => setShowForm(false)} onSaved={() => { setShowForm(false); setRefreshKey((v) => v + 1); }} />}</div>;
-  return <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 lg:px-10">{header}<div className="grid gap-4 md:grid-cols-3">{ambassadors.map((ambassador, index) => <div key={ambassador.id} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-start justify-between"><div className="flex items-center gap-3"><div className={`grid h-11 w-11 place-items-center rounded-xl text-xs font-bold ${ambassadorColors[index % ambassadorColors.length]}`}>{ambassador.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><h3 className="text-sm font-bold text-[#173d4d]">{ambassador.name}</h3><p className="mt-1 text-[11px] font-semibold text-[#c600cb]">{ambassador.code}</p></div></div><button className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50"><MoreHorizontal size={17} /></button></div><div className="mt-6 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 pt-4 text-center"><div><p className="text-lg font-bold text-[#173d4d]">{ambassador.clicks}</p><p className="mt-1 text-[10px] text-slate-400">Clics</p></div><div><p className="text-lg font-bold text-[#173d4d]">{ambassador.leads}</p><p className="mt-1 text-[10px] text-slate-400">Prospects</p></div><div><p className="text-lg font-bold text-emerald-600">{ambassador.registered}</p><p className="mt-1 text-[10px] text-slate-400">Inscrits</p></div></div><CopyLinkButton code={ambassador.code} /></div>)}</div>{showForm && <AmbassadorForm onClose={() => setShowForm(false)} onSaved={() => { setShowForm(false); setRefreshKey((v) => v + 1); }} />}</div>;
+  return <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 lg:px-10">{header}<div className="grid gap-4 md:grid-cols-3">{ambassadors.map((ambassador, index) => <div key={ambassador.id} className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"><div className="flex items-start justify-between"><div className="flex items-center gap-3"><div className={`grid h-11 w-11 place-items-center rounded-xl text-xs font-bold ${ambassadorColors[index % ambassadorColors.length]}`}>{ambassador.name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><h3 className="text-sm font-bold text-[#173d4d]">{ambassador.name}</h3><p className="mt-1 text-[11px] font-semibold text-[#c600cb]">{ambassador.code}</p></div></div><button className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50" title="Supprimer l'ambassadeur" onClick={() => setPendingDelete(ambassador)}><Trash2 size={16} /></button></div><div className="mt-6 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 pt-4 text-center"><div><p className="text-lg font-bold text-[#173d4d]">{ambassador.clicks}</p><p className="mt-1 text-[10px] text-slate-400">Clics</p></div><div><p className="text-lg font-bold text-[#173d4d]">{ambassador.leads}</p><p className="mt-1 text-[10px] text-slate-400">Prospects</p></div><div><p className="text-lg font-bold text-emerald-600">{ambassador.registered}</p><p className="mt-1 text-[10px] text-slate-400">Inscrits</p></div></div><CopyLinkButton code={ambassador.code} /></div>)}</div>{showForm && <AmbassadorForm onClose={() => setShowForm(false)} onSaved={() => { setShowForm(false); setRefreshKey((v) => v + 1); }} />}{pendingDelete && <DeleteAmbassadorModal ambassador={pendingDelete} onClose={() => setPendingDelete(null)} onDeleted={() => { setPendingDelete(null); setRefreshKey((v) => v + 1); }} />}</div>;
+}
+
+function DeleteAmbassadorModal({ ambassador, onClose, onDeleted }: { ambassador: Ambassador; onClose: () => void; onDeleted: () => void }) {
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+  const confirm = async () => {
+    setDeleting(true); setError('');
+    const { data: { session: currentSession } } = await supabase.auth.getSession();
+    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/delete-ambassador`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${currentSession?.access_token}` },
+      body: JSON.stringify({ ambassadorId: ambassador.id }),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.success) setError(result?.error || 'L\'ambassadeur n\'a pas pu être supprimé.');
+    else onDeleted();
+    setDeleting(false);
+  };
+  return <div className="fixed inset-0 z-50 grid place-items-center bg-[#102f3c]/45 p-4 backdrop-blur-sm"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl sm:p-7"><div className="flex items-start justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-rose-600">Suppression</p><h2 className="mt-2 text-xl font-bold text-[#173d4d]">Supprimer {ambassador.name} ?</h2><p className="mt-2 text-xs leading-5 text-slate-500">L'ambassadeur et son compte de connexion seront définitivement supprimés. Ses prospects restent dans le CRM, sans ambassadeur associé.</p></div><button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-400 hover:bg-slate-50"><X size={18} /></button></div>{error && <p className="mt-4 rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-700">{error}</p>}<div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button type="button" onClick={onClose} className="rounded-xl px-4 py-2.5 text-xs font-bold text-slate-500 hover:bg-slate-50">Annuler</button><button onClick={confirm} disabled={deleting} className="flex items-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-rose-200 transition hover:bg-rose-700 disabled:opacity-60">{deleting ? 'Suppression...' : <><Trash2 size={14} /> Supprimer définitivement</>}</button></div></div></div>;
 }
 
 function AmbassadorForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {

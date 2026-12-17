@@ -1,2 +1,5 @@
 [functions.create-ambassador-account]
 verify_jwt = true
+
+[functions.delete-ambassador]
+verify_jwt = true

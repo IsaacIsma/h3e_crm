@@ -4,6 +4,10 @@
     "create-ambassador-account": {
       "hasChanged": false,
       "hash": "bc62862b114aecd90b63df0edca1d746c670585c77a9abc80709d7dad50f37ce"
+    },
+    "delete-ambassador": {
+      "hasChanged": false,
+      "hash": "e858bff734270d450fb79b147efc441c1f2416a84f67fa1d3c6a1b9a014dc0d0"
     }
   }
 }
