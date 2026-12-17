@@ -36,7 +36,7 @@ import {
 } from 'lucide-react';
 
 type Status = 'new' | 'contacted' | 'relance_1' | 'relance_2' | 'not_interested' | 'interested' | 'registration_pending' | 'registered' | 'next_cohort' | 'other_formation';
-type Lead = { id: string; name: string; firstName: string; lastName: string; email: string; initials: string; phone: string; ambassador: string; source: string; status: Status; created: string; followUp?: string; color: string; formationId?: string | null };
+type Lead = { id: string; name: string; firstName: string; lastName: string; email: string; initials: string; phone: string; createdAt: string; ambassador: string; source: string; status: Status; created: string; followUp?: string; color: string; formationId?: string | null };
 
 const statusMeta: Record<Status, { label: string; tone: string; dot: string }> = {
   new: { label: 'Nouveaux', tone: 'bg-slate-100 text-slate-700', dot: 'bg-slate-500' },
@@ -69,6 +69,23 @@ const ambassadorNavItems: { label: string; icon: LucideIcon; count?: string }[] 
   { label: 'Pipeline', icon: Target },
 ];
 
+type Period = 'week' | 'month' | 'all';
+const periodMeta: Record<Period, string> = { week: 'Cette semaine', month: 'Ce mois', all: 'Tout afficher' };
+const isInPeriod = (isoDate: string, period: Period) => {
+  if (period === 'all' || !isoDate) return true;
+  const created = new Date(isoDate).getTime();
+  if (Number.isNaN(created)) return true;
+  const now = new Date();
+  if (period === 'week') { const start = new Date(now); start.setDate(now.getDate() - 7); return created >= start.getTime(); }
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  return created >= start.getTime();
+};
+
+function PeriodFilterButton({ period, setPeriod }: { period: Period; setPeriod: (value: Period) => void }) {
+  const [open, setOpen] = useState(false);
+  return <div className="relative"><button onClick={() => setOpen(!open)} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 shadow-sm"><CalendarDays size={15} /> {periodMeta[period]} <ChevronDown size={14} /></button>{open && <><div className="fixed inset-0 z-30" onClick={() => setOpen(false)} /><div className="absolute left-0 top-full z-40 mt-2 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">{(Object.keys(periodMeta) as Period[]).map((option) => <button key={option} onClick={() => { setPeriod(option); setOpen(false); }} className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition hover:bg-fuchsia-50 ${option === period ? 'text-[#c600cb]' : 'text-[#173d4d]'}`}>{periodMeta[option]}{option === period && <Check size={14} />}</button>)}</div></>}</div>;
+}
+
 function App() {
   const [activeNav, setActiveNav] = useState('Vue d\'ensemble');
   const [session, setSession] = useState<Session | null>(null);
@@ -83,12 +100,15 @@ function App() {
   const [loadError, setLoadError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [pendingMove, setPendingMove] = useState<{ status: Status; leadId: string } | null>(null);
+  const [period, setPeriod] = useState<Period>('week');
   const [userRole, setUserRole] = useState<'admin' | 'commercial' | 'ambassador'>('commercial');
   const [profileName, setProfileName] = useState('');
   const isAmbassador = userRole === 'ambassador';
   const navItems = isAmbassador ? ambassadorNavItems : allNavItems;
 
-  const refCode = useMemo(() => new URLSearchParams(window.location.search).get('ref'), []);
+  const refParams = useMemo(() => new URLSearchParams(window.location.search), []);
+  const refCode = refParams.get('ref');
+  const refFormationId = refParams.get('formation');
   const isReferralPage = Boolean(refCode);
 
   useEffect(() => {
@@ -106,7 +126,7 @@ function App() {
           const name = `${row.first_name} ${row.last_name}`.trim();
           const legacyStatusMap: Record<string, Status> = { to_contact: 'new', follow_up: 'relance_1', unreachable: 'not_interested', lost: 'not_interested' };
           const status = legacyStatusMap[row.status] ?? (Object.keys(statusMeta).includes(row.status) ? row.status as Status : 'new');
-          return { id: row.id, name, firstName: row.first_name, lastName: row.last_name, email: row.email || '', initials: name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase(), phone: row.phone || 'Téléphone non renseigné', ambassador: 'Attribution enregistrée', source: row.source || 'Direct', status, created: new Date(row.created_at).toLocaleDateString('fr-FR'), followUp: row.next_follow_up_at ? new Date(row.next_follow_up_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : undefined, color: 'bg-sky-100 text-sky-700', formationId: row.formation_id ?? null };
+          return { id: row.id, name, createdAt: row.created_at, firstName: row.first_name, lastName: row.last_name, email: row.email || '', initials: name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase(), phone: row.phone || 'Téléphone non renseigné', ambassador: 'Attribution enregistrée', source: row.source || 'Direct', status, created: new Date(row.created_at).toLocaleDateString('fr-FR'), followUp: row.next_follow_up_at ? new Date(row.next_follow_up_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : undefined, color: 'bg-sky-100 text-sky-700', formationId: row.formation_id ?? null };
         }));
       }
       setDataLoading(false);
@@ -135,7 +155,7 @@ function App() {
     return () => { mounted = false; subscription.unsubscribe(); };
   }, [refreshKey]);
 
-  const filteredLeads = useMemo(() => leads.filter((lead) => lead.name.toLowerCase().includes(query.toLowerCase()) || lead.phone.includes(query)), [leads, query]);
+  const filteredLeads = useMemo(() => leads.filter((lead) => (lead.name.toLowerCase().includes(query.toLowerCase()) || lead.phone.includes(query)) && isInPeriod(lead.createdAt, period)), [leads, query, period]);
   const interestedCount = leads.filter((lead) => lead.status === 'interested').length;
   const followUpCount = leads.filter((lead) => lead.status === 'relance_1' || lead.status === 'relance_2').length;
   const registeredCount = leads.filter((lead) => lead.status === 'registered').length;
@@ -166,7 +186,7 @@ function App() {
     setPendingMove(null);
   };
 
-  if (isReferralPage) return <PublicReferralPage refCode={refCode!} />;
+  if (isReferralPage) return <PublicReferralPage refCode={refCode!} formationId={refFormationId} />;
 
   if (authLoading) return <LoadingScreen />;
   if (!session) return <AuthScreen />;
@@ -193,7 +213,7 @@ function App() {
         {dataLoading && <div className="mx-5 mt-5 rounded-xl border border-sky-100 bg-sky-50 px-4 py-3 text-xs font-medium text-sky-700 sm:mx-8 lg:mx-10">Actualisation des prospects...</div>}
 
         {activeNav === 'Vue d\'ensemble' ? <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 lg:px-10">
-          <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><div className="flex items-center gap-2 text-xs font-semibold text-[#c600cb]"><span className="h-1.5 w-1.5 rounded-full bg-[#c600cb]" /> VUE D'ENSEMBLE</div><h2 className="mt-2 text-[28px] font-bold tracking-[-0.03em] text-[#173d4d]">Pilotez votre croissance</h2><p className="mt-1 text-sm text-slate-500">Suivez vos prospects et transformez chaque opportunité en inscription.</p></div><div className="flex gap-2"><button className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 shadow-sm"><CalendarDays size={15} /> Cette semaine <ChevronDown size={14} /></button><button className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 shadow-sm sm:flex"><Download size={15} /> Exporter</button></div></div>
+          <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><div className="flex items-center gap-2 text-xs font-semibold text-[#c600cb]"><span className="h-1.5 w-1.5 rounded-full bg-[#c600cb]" /> VUE D'ENSEMBLE</div><h2 className="mt-2 text-[28px] font-bold tracking-[-0.03em] text-[#173d4d]">Pilotez votre croissance</h2><p className="mt-1 text-sm text-slate-500">Suivez vos prospects et transformez chaque opportunité en inscription.</p></div><div className="flex gap-2"><PeriodFilterButton period={period} setPeriod={setPeriod} /><button className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 shadow-sm sm:flex"><Download size={15} /> Exporter</button></div></div>
 
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <KpiCard label="Total prospects" value={String(leads.length)} change="Données réelles" detail="dans votre espace" icon={Users} color="blue" />
@@ -210,7 +230,7 @@ function App() {
           <section className="mt-5 rounded-2xl border border-slate-200/80 bg-white shadow-sm"><div className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"><div><h3 className="text-sm font-bold text-[#173d4d]">Pipeline commercial</h3><p className="mt-1 text-xs text-slate-400">Glissez les prospects pour mettre à jour leur étape</p></div><div className="flex items-center gap-2"><div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Rechercher..." className="h-9 w-40 rounded-lg border border-slate-200 pl-9 pr-3 text-xs outline-none placeholder:text-slate-400 focus:border-[#c600cb] sm:w-52" /></div><button className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50"><Filter size={15} /></button><button className="hidden rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-50 sm:block"><SlidersHorizontal size={15} /></button></div></div><div className="grid gap-3 overflow-x-auto p-4 sm:grid-cols-3 xl:grid-cols-10">{(Object.keys(statusMeta) as Status[]).map((status) => <PipelineColumn key={status} status={status} leads={filteredLeads.filter((lead) => lead.status === status)} onDragStart={(event, leadId) => { event.dataTransfer.effectAllowed = 'move'; setDraggedLead(leadId); }} onDrop={() => moveLead(status)} />)}</div></section>
 
           {!isAmbassador && <section className="mt-5 grid gap-5 lg:grid-cols-[1.2fr_0.8fr]"><div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6"><div className="flex items-center justify-between"><div><h3 className="text-sm font-bold text-[#173d4d]">Activité récente</h3><p className="mt-1 text-xs text-slate-400">Les dernières actions de l'équipe</p></div><button className="text-xs font-semibold text-[#c600cb]">Tout voir</button></div><div className="mt-5 space-y-4">{([{ name: 'Aminata Ouédraogo', action: 'Nouveau prospect créé via WhatsApp', time: 'Il y a 12 min', tone: 'bg-fuchsia-100 text-fuchsia-700', Icon: UserRound }, { name: 'Adama Diallo', action: 'Statut modifié vers Intéressé', time: 'Il y a 48 min', tone: 'bg-blue-100 text-blue-700', Icon: Target }, { name: 'Souleymane Sawadogo', action: 'Inscription confirmée', time: 'Il y a 2 h', tone: 'bg-emerald-100 text-emerald-700', Icon: Flag }] satisfies { name: string; action: string; time: string; tone: string; Icon: LucideIcon }[]).map(({ name, action, time, tone, Icon }) => <div key={name} className="flex items-center gap-3"><div className={`grid h-9 w-9 place-items-center rounded-xl ${tone}`}><Icon size={16} /></div><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-[#173d4d]">{action}</p><p className="mt-0.5 text-[11px] text-slate-400">{name} · {time}</p></div><MoreHorizontal size={16} className="text-slate-300" /></div>)}</div></div><div className="rounded-2xl bg-[#173d4d] p-5 text-white shadow-sm sm:p-6"><div className="flex items-center justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-fuchsia-300">Performance équipe</p><h3 className="mt-2 text-lg font-bold">Vos ambassadeurs</h3></div><button className="rounded-lg bg-white/10 p-2 text-white/70"><MoreHorizontal size={17} /></button></div><div className="mt-6 space-y-4">{[['Awa Sawadogo', '42 prospects', '75%', 'bg-fuchsia-400'], ['Karim Zongo', '36 prospects', '61%', 'bg-sky-400'], ['Ibrahim Nikiéma', '28 prospects', '48%', 'bg-amber-400']].map(([name, total, progress, bar]) => <div key={name as string}><div className="mb-2 flex items-center justify-between text-xs"><span className="font-medium text-white/80">{name as string}</span><span className="text-white/45">{total as string}</span></div><div className="h-1.5 rounded-full bg-white/10"><div className={`h-full rounded-full ${bar}`} style={{ width: progress }} /></div></div>)}</div><button className="mt-6 flex items-center gap-2 text-xs font-semibold text-fuchsia-300">Voir le classement <ArrowUpRight size={14} /></button></div></section>}
-        </div> : <SectionView activeNav={activeNav} leads={filteredLeads} query={query} setQuery={setQuery} onAddLead={(formationId) => { setLeadFormFormationId(formationId); setShowLeadForm(true); }} onMoveLead={moveLead} onLeadDeleted={deleteLead} onLeadUpdated={updateLeadLocal} isAmbassador={isAmbassador} />}
+        </div> : <SectionView activeNav={activeNav} leads={filteredLeads} query={query} setQuery={setQuery} onAddLead={(formationId) => { setLeadFormFormationId(formationId); setShowLeadForm(true); }} onMoveLead={moveLead} onLeadDeleted={deleteLead} onLeadUpdated={updateLeadLocal} isAmbassador={isAmbassador} period={period} setPeriod={setPeriod} />}
       </main>
       {showLeadForm && <LeadForm initialFormationId={leadFormFormationId} onClose={() => setShowLeadForm(false)} onSaved={() => { setShowLeadForm(false); setLeadFormFormationId(null); setRefreshKey((value) => value + 1); }} isAmbassador={isAmbassador} userId={session?.user.id} />}
       {pendingMove && <DueDateModal leadName={leads.find((l) => l.id === pendingMove.leadId)?.name ?? 'Prospect'} targetLabel={statusMeta[pendingMove.status].label} onCancel={() => setPendingMove(null)} onConfirm={confirmMove} />}
@@ -333,7 +353,7 @@ function FormationGroupedView({ mode, header, leads, query, setQuery, onMoveLead
   return <div className="mx-auto max-w-[1500px] px-5 py-7 sm:px-8 lg:px-10">{header}{mode === 'prospects' && <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between"><div className="relative"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} /><input value={query} onChange={(event) => setQuery?.(event.target.value)} placeholder="Rechercher par nom ou téléphone" className="h-10 w-full rounded-xl border border-slate-200 pl-9 pr-3 text-xs outline-none focus:border-[#c600cb] sm:w-80" /></div><span className="text-xs font-semibold text-slate-500">{leads.length} prospect{leads.length > 1 ? 's' : ''}</span></div>}{mode === 'pipeline' && <div className="mb-5 flex items-center gap-2 rounded-2xl border border-slate-200/80 bg-white p-4 text-xs font-semibold text-slate-600 shadow-sm"><Filter size={15} className="text-[#c600cb]" /> Les prospects sont regroupés par formation</div>}<div className="space-y-4">{grouped.map((group) => { const isOpen = expanded.has(group.id); return <section key={group.id} className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm"><div className="flex items-center gap-4 p-5"><button onClick={() => toggle(group.id)} className="flex min-w-0 flex-1 items-center gap-4 text-left transition hover:opacity-80"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#c600cb]/10 text-[#c600cb]"><BookOpen size={19} /></span><span className="min-w-0 flex-1"><span className="block text-sm font-bold text-[#173d4d]">{group.name}</span><span className="mt-1 block text-xs text-slate-400">{group.leads.length} prospect{group.leads.length > 1 ? 's' : ''}</span></span><ChevronDown size={18} className={`text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} /></button><button onClick={() => onAddLead(group.id === 'unassigned' ? null : group.id)} className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#c600cb] px-3 py-2 text-[11px] font-bold text-white shadow-sm transition hover:bg-[#aa00ae]"><Plus size={14} /> <span className="hidden sm:inline">Nouveau prospect</span><span className="sm:hidden">Nouveau</span></button></div>{isOpen && <div className="border-t border-slate-100 p-4">{mode === 'prospects' ? leadTable(group.leads) : <div className="grid gap-3 overflow-x-auto sm:grid-cols-3 xl:grid-cols-7">{(Object.keys(statusMeta) as Status[]).map((status) => <PipelineColumn key={status} status={status} leads={group.leads.filter((lead) => lead.status === status)} onDragStart={(event, leadId) => { event.dataTransfer.effectAllowed = 'move'; setDraggedLead(leadId); }} onDrop={() => { if (draggedLead !== null) { onMoveLead?.(status, draggedLead); setDraggedLead(null); } }} />)}</div>}</div>}</section>; })}</div>{pendingDeleteLead && <DeleteLeadModal leadName={pendingDeleteLead.name} onClose={() => setPendingDeleteLead(null)} onDeleted={() => { const id = pendingDeleteLead.id; setPendingDeleteLead(null); onLeadDeleted(id); }} />}{pendingEditLead && <LeadEditModal lead={pendingEditLead} onClose={() => setPendingEditLead(null)} onSaved={(values) => { const id = pendingEditLead.id; setPendingEditLead(null); onLeadUpdated(id, values); }} />}</div>;
 }
 
-function SectionView({ activeNav, leads, query, setQuery, onAddLead, onMoveLead, onLeadDeleted, onLeadUpdated, isAmbassador }: { activeNav: string; leads: Lead[]; query: string; setQuery: (value: string) => void; onAddLead: (formationId: string | null) => void; onMoveLead: (status: Status, leadId?: string | null) => void; onLeadDeleted: (leadId: string) => void; onLeadUpdated: (leadId: string, values: { firstName: string; lastName: string; phone: string; email: string; formationId: string }) => void; isAmbassador: boolean }) {
+function SectionView({ activeNav, leads, query, setQuery, onAddLead, onMoveLead, onLeadDeleted, onLeadUpdated, isAmbassador, period, setPeriod }: { activeNav: string; leads: Lead[]; query: string; setQuery: (value: string) => void; onAddLead: (formationId: string | null) => void; onMoveLead: (status: Status, leadId?: string | null) => void; onLeadDeleted: (leadId: string) => void; onLeadUpdated: (leadId: string, values: { firstName: string; lastName: string; phone: string; email: string; formationId: string }) => void; isAmbassador: boolean; period: Period; setPeriod: (value: Period) => void }) {
   const pageCopy: Record<string, { eyebrow: string; title: string; description: string }> = {
     Prospects: { eyebrow: 'GESTION DES PROSPECTS', title: 'Tous les prospects', description: 'Retrouvez, filtrez et suivez chaque opportunité commerciale.' },
     Pipeline: { eyebrow: 'PIPELINE COMMERCIAL', title: 'Avancer les opportunités', description: 'Faites progresser vos prospects jusqu\'à l\'inscription.' },
@@ -345,7 +365,7 @@ function SectionView({ activeNav, leads, query, setQuery, onAddLead, onMoveLead,
     Rapports: { eyebrow: 'ANALYSE', title: 'Rapports de performance', description: 'Transformez vos données commerciales en décisions concrètes.' },
   };
   const copy = pageCopy[activeNav];
-  const header = <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><div className="flex items-center gap-2 text-xs font-semibold text-[#c600cb]"><span className="h-1.5 w-1.5 rounded-full bg-[#c600cb]" /> {copy.eyebrow}</div><h2 className="mt-2 text-[28px] font-bold tracking-[-0.03em] text-[#173d4d]">{copy.title}</h2><p className="mt-1 text-sm text-slate-500">{copy.description}</p></div><div className="flex gap-2">{!isAmbassador && <button className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-600 shadow-sm"><CalendarDays size={15} /> Cette semaine <ChevronDown size={14} /></button>}{activeNav === 'Prospects' && <CopyReferralLinkButton />}<button onClick={() => onAddLead(null)} className="flex items-center gap-2 rounded-xl bg-[#c600cb] px-3.5 py-2.5 text-xs font-bold text-white shadow-lg shadow-fuchsia-200"><Plus size={15} /> Nouveau prospect</button></div></div>;
+  const header = <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><div className="flex items-center gap-2 text-xs font-semibold text-[#c600cb]"><span className="h-1.5 w-1.5 rounded-full bg-[#c600cb]" /> {copy.eyebrow}</div><h2 className="mt-2 text-[28px] font-bold tracking-[-0.03em] text-[#173d4d]">{copy.title}</h2><p className="mt-1 text-sm text-slate-500">{copy.description}</p></div><div className="flex gap-2">{(activeNav === 'Prospects' || activeNav === 'Pipeline' || activeNav === 'Relances') && <PeriodFilterButton period={period} setPeriod={setPeriod} />}{activeNav === 'Prospects' && <CopyReferralLinkButton />}<button onClick={() => onAddLead(null)} className="flex items-center gap-2 rounded-xl bg-[#c600cb] px-3.5 py-2.5 text-xs font-bold text-white shadow-lg shadow-fuchsia-200"><Plus size={15} /> Nouveau prospect</button></div></div>;
   if (activeNav === 'Prospects') return <FormationGroupedView mode="prospects" header={header} leads={leads} query={query} setQuery={setQuery} onAddLead={onAddLead} onLeadDeleted={onLeadDeleted} onLeadUpdated={onLeadUpdated} />;
   if (activeNav === 'Pipeline') return <FormationGroupedView mode="pipeline" header={header} leads={leads} onMoveLead={onMoveLead} onAddLead={onAddLead} onLeadDeleted={onLeadDeleted} onLeadUpdated={onLeadUpdated} />;
   if (activeNav === 'Ambassadeurs') return <AmbassadorsView copy={pageCopy['Ambassadeurs']} />;
@@ -739,21 +759,30 @@ function AdminView({ copy }: { copy: { eyebrow: string; title: string; descripti
 
 function CopyReferralLinkButton() {
   const [open, setOpen] = useState(false);
-  const [copiedCode, setCopiedCode] = useState('');
+  const [copiedLabel, setCopiedLabel] = useState('');
+  const [selectedFormation, setSelectedFormation] = useState('');
   const [ambassadors, setAmbassadors] = useState<{ id: string; name: string; code: string }[]>([]);
+  const [formations, setFormations] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const { data } = await supabase.from('ambassadors').select('id, name, code').eq('status', 'active').order('name', { ascending: true });
-      if (mounted && data) setAmbassadors(data);
+      const [amb, form] = await Promise.all([
+        supabase.from('ambassadors').select('id, name, code').eq('status', 'active').order('name', { ascending: true }),
+        supabase.from('formations').select('id, name').eq('status', 'active').order('name', { ascending: true }),
+      ]);
+      if (!mounted) return;
+      if (amb.data) setAmbassadors(amb.data);
+      if (form.data) setFormations(form.data);
     })();
     return () => { mounted = false; };
   }, []);
-  const copy = async (code: string) => {
-    const link = `${window.location.origin}/?ref=${code}`;
-    try { await navigator.clipboard.writeText(link); setCopiedCode(code); setTimeout(() => setCopiedCode(''), 2000); } catch { setCopiedCode(''); }
+  const copy = async (code: string, label: string, formationId?: string) => {
+    const params = new URLSearchParams({ ref: code });
+    if (formationId) params.set('formation', formationId);
+    const link = `${window.location.origin}/?${params.toString()}`;
+    try { await navigator.clipboard.writeText(link); setCopiedLabel(label); setTimeout(() => setCopiedLabel(''), 2000); } catch { setCopiedLabel(''); }
   };
-  return <div className="relative"><button onClick={() => setOpen(!open)} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-[#173d4d] shadow-sm transition hover:border-fuchsia-200 hover:text-[#c600cb]"><Link2 size={15} /> <span className="hidden sm:inline">Copier le lien d'inscription</span><span className="sm:hidden">Lien</span></button>{open && <><div className="fixed inset-0 z-30" onClick={() => setOpen(false)} /><div className="absolute right-0 top-full z-40 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl"><p className="px-2 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">Choisir un ambassadeur</p><div className="max-h-60 overflow-y-auto">{ambassadors.length === 0 && <p className="px-2 py-3 text-xs text-slate-400">Aucun ambassadeur actif.</p>}{ambassadors.map((amb) => <button key={amb.id} onClick={() => copy(amb.code)} className="flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-xs font-semibold text-[#173d4d] transition hover:bg-fuchsia-50"><span className="truncate">{amb.name}</span>{copiedCode === amb.code ? <Check size={14} className="text-emerald-500" /> : <Link2 size={14} className="text-slate-400" />}</button>)}</div></div></>}</div>;
+  return <div className="relative"><button onClick={() => setOpen(!open)} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold text-[#173d4d] shadow-sm transition hover:border-fuchsia-200 hover:text-[#c600cb]"><Link2 size={15} /> <span className="hidden sm:inline">Copier le lien d'inscription</span><span className="sm:hidden">Lien</span></button>{open && <><div className="fixed inset-0 z-30" onClick={() => setOpen(false)} /><div className="absolute right-0 top-full z-40 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-3 shadow-xl"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Formation</p><select value={selectedFormation} onChange={(event) => setSelectedFormation(event.target.value)} className="field mt-1.5"><option value="">Toutes les formations</option>{formations.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select><p className="mt-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">Ambassadeur</p><div className="mt-1.5 max-h-56 overflow-y-auto">{ambassadors.length === 0 && <p className="px-2 py-3 text-xs text-slate-400">Aucun ambassadeur actif.</p>}{ambassadors.map((amb) => <button key={amb.id} onClick={() => copy(amb.code, amb.name, selectedFormation || undefined)} className="flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-xs font-semibold text-[#173d4d] transition hover:bg-fuchsia-50"><span className="truncate">{amb.name}</span>{copiedLabel === amb.name ? <Check size={14} className="text-emerald-500" /> : <Link2 size={14} className="text-slate-400" />}</button>)}</div></div></>}</div>;
 }
 
 function CopyLinkButton({ code }: { code: string }) {
@@ -769,15 +798,25 @@ function CopyLinkButton({ code }: { code: string }) {
   return <button onClick={copy} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-50 py-2.5 text-xs font-bold text-[#173d4d] hover:bg-fuchsia-50 hover:text-[#c600cb]">{copied ? <><Check size={14} /> Lien copié !</> : <><Link2 size={14} /> Copier le lien personnel</>}</button>;
 }
 
-function PublicReferralPage({ refCode }: { refCode: string }) {
+function PublicReferralPage({ refCode, formationId }: { refCode: string; formationId: string | null }) {
   const [ambassador, setAmbassador] = useState<{ id: string; name: string; code: string } | null>(null);
+  const [formations, setFormations] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const [values, setValues] = useState({ firstName: '', lastName: '', phone: '', email: '', formation: '' });
+  const [values, setValues] = useState({ firstName: '', lastName: '', phone: '', email: '', formation: formationId ?? '' });
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
   const update = (field: keyof typeof values, value: string) => setValues((current) => ({ ...current, [field]: value }));
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const { data } = await supabase.from('formations').select('id, name').eq('status', 'active').order('name', { ascending: true });
+      if (mounted && data) setFormations(data);
+    })();
+    return () => { mounted = false; };
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -803,7 +842,7 @@ function PublicReferralPage({ refCode }: { refCode: string }) {
       status: 'new',
       first_touch_ambassador_id: ambassador?.id,
       last_touch_ambassador_id: ambassador?.id,
-      formation: values.formation.trim(),
+      formation_id: values.formation || null,
     });
     if (insertError) setError(insertError.message.includes('duplicate') ? 'Vous êtes déjà inscrit à cette formation avec ce numéro de téléphone. Un conseiller vous contactera bientôt.' : 'Votre inscription n\'a pas pu être enregistrée. Veuillez réessayer.');
     else setSuccess(true);
@@ -829,7 +868,7 @@ function PublicReferralPage({ refCode }: { refCode: string }) {
             </div>
             <label className="block text-xs font-semibold text-slate-600">Téléphone / WhatsApp<input value={values.phone} onChange={(e) => update('phone', e.target.value)} className="field" placeholder="+226 70 00 00 00" required /></label>
             <label className="block text-xs font-semibold text-slate-600">Adresse email<input type="email" value={values.email} onChange={(e) => update('email', e.target.value)} className="field" placeholder="vous@exemple.com" /></label>
-            <label className="block text-xs font-semibold text-slate-600">Formation souhaitée<input value={values.formation} onChange={(e) => update('formation', e.target.value)} className="field" placeholder="Marketing Digital, Gestion d'entreprise..." /></label>
+            <label className="block text-xs font-semibold text-slate-600">Formation souhaitée<select value={values.formation} onChange={(e) => update('formation', e.target.value)} className="field"><option value="">Choisir une formation...</option>{formations.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
             {error && <p className="rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-medium text-rose-700">{error}</p>}
             <button disabled={submitting} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#c600cb] px-4 py-3 text-sm font-bold text-white shadow-lg shadow-fuchsia-200 transition hover:bg-[#aa00ae] disabled:cursor-not-allowed disabled:opacity-60">{submitting ? 'Envoi en cours...' : <><Send size={16} /> Envoyer mon inscription</>}</button>
           </form>
